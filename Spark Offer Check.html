@@ -1,0 +1,146 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Spark Check">
+<title>Spark Offer Check</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));line-height:1.4}
+h1{font-size:1.35rem;margin:6px 0}
+label{display:block;margin:12px 0 4px;font-size:1rem}
+input{width:100%;min-height:52px;padding:10px 14px;font-size:1.35rem;border:1px solid #8888;border-radius:12px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row label{font-size:.95rem}
+button{width:100%;min-height:52px;margin-top:14px;font-size:1.05rem;font-weight:600;border:0;border-radius:12px;background:#0071ce;color:#fff;touch-action:manipulation}
+#clear{background:transparent;color:inherit;border:1px solid #8888}
+#result,#floor{margin-top:14px;padding:14px;border-radius:12px;border:2px solid #8888;font-size:1.1rem;text-align:center}
+#verdict{font-size:2rem;font-weight:800;margin-bottom:4px}
+.good{border-color:#1a9e47!important;background:#1a9e4722}
+.ok{border-color:#d99a00!important;background:#d99a0022}
+.bad{border-color:#d33!important;background:#dd333322}
+details{margin-top:16px;border-top:1px solid #8884}
+summary{font-weight:600;padding:14px 0;cursor:pointer}
+small{display:block;margin-top:8px;opacity:.7}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>🚙 Spark Offer Check</h1>
+
+<div class="row">
+<div><label for="pay">Offer ($)</label>
+<input id="pay" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any"></div>
+<div><label for="miles">Miles</label>
+<input id="miles" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any"></div>
+</div>
+<small>Miles = to the store + delivery</small>
+
+<div id="result" aria-live="polite">Enter an offer amount.</div>
+<button id="clear" type="button">Clear for next offer</button>
+
+<details>
+<summary>Prop 22 floor check (California, optional)</summary>
+<label for="mins">Active trip minutes</label>
+<input id="mins" type="number" inputmode="decimal" min="0" step="any">
+<label for="base">Pay before tips ($)</label>
+<input id="base" type="number" inputmode="decimal" min="0" step="any">
+<div id="floor" hidden></div>
+<small>Uses the miles above. The real adjustment is figured over the whole pay period, not one offer.</small>
+</details>
+
+<details id="settings">
+<summary>⚙️ Settings</summary>
+<label for="mpg">Your car's MPG</label>
+<input id="mpg" type="number" inputmode="decimal" min="1" step="any">
+<label for="gas">Gas price ($/gallon)</label>
+<input id="gas" type="number" inputmode="decimal" min="0" step="any">
+<label for="good">Good: keep at least this per mile after gas ($)</label>
+<input id="good" type="number" inputmode="decimal" min="0" step="any">
+<label for="limit">Limit: keep at least this per mile after gas ($)</label>
+<input id="limit" type="number" inputmode="decimal" min="0" step="any">
+<label for="hourly">Prop 22 pay per active minute ($)</label>
+<input id="hourly" type="number" inputmode="decimal" min="0" step="any">
+<label for="permile">Prop 22 pay per active mile ($)</label>
+<input id="permile" type="number" inputmode="decimal" min="0" step="any">
+<button id="save">Save settings</button>
+<small id="saved"></small>
+</details>
+
+<script>
+// Prop 22 defaults are 2026 values at the state minimum wage. Update them each January.
+const DEF = {mpg:46, gas:4.70, good:1.20, limit:0.74, hourly:0.338, permile:0.37};
+const $ = id => document.getElementById(id);
+const num = id => { const v = parseFloat($(id).value); return v >= 0 ? v : null; };
+
+let stored = {};
+try { stored = JSON.parse(localStorage.getItem('sparkSettings')) || {}; } catch (e) {}
+const settings = {...DEF, ...stored};
+for (const k in DEF) $(k).value = settings[k];
+
+function update() {
+  const get = k => num(k) ?? DEF[k];
+  const pay = num('pay'), miles = num('miles'), box = $('result');
+  const gasMile = get('gas') / (get('mpg') || DEF.mpg);
+  box.className = '';
+
+  if (!pay) {
+    box.textContent = 'Enter an offer amount.';
+  } else {
+    // Miles are one way; the drive back doubles them.
+    const maxGood = pay / (2 * (get('good') + gasMile));
+    const maxLimit = pay / (2 * (get('limit') + gasMile));
+    const range = `Good up to <b>${maxGood.toFixed(1)} mi</b><br>Limit <b>${maxLimit.toFixed(1)} mi</b>`;
+    if (miles === null) {
+      box.innerHTML = range;
+    } else {
+      const [cls, text] = miles <= maxGood ? ['good','✅ Take it']
+                        : miles <= maxLimit ? ['ok','⚠️ Borderline']
+                        : ['bad','❌ Skip it'];
+      const gasCost = miles * 2 * gasMile;
+      box.className = cls;
+      box.innerHTML = `<div id="verdict">${text}</div>${range}<br>Gas (round trip): $${gasCost.toFixed(2)}<br>You keep: $${(pay - gasCost).toFixed(2)}`;
+    }
+  }
+
+  const mins = num('mins'), base = num('base'), f = $('floor');
+  f.hidden = mins === null || miles === null;
+  if (!f.hidden) {
+    const floor = mins * get('hourly') + miles * get('permile');
+    let msg = `Floor for this trip: <b>$${floor.toFixed(2)}</b>`;
+    if (base !== null) {
+      msg += base >= floor
+        ? `<br>$${(base - floor).toFixed(2)} above the floor`
+        : `<br>$${(floor - base).toFixed(2)} below the floor`;
+    }
+    f.innerHTML = msg;
+  }
+}
+
+document.addEventListener('input', () => { $('saved').textContent = ''; update(); });
+$('clear').onclick = () => {
+  for (const id of ['pay','miles','mins','base']) $(id).value = '';
+  update();
+  $('pay').focus();
+};
+document.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('save').onclick = () => {
+  const out = {};
+  for (const k in DEF) out[k] = num(k) ?? DEF[k];
+  try {
+    localStorage.setItem('sparkSettings', JSON.stringify(out));
+    $('saved').textContent = 'Saved on this device.';
+  } catch (e) {
+    $('saved').textContent = "This browser won't let the page save.";
+  }
+};
+update();
+</script>
+</body>
+</html>
+
+</body></html>
